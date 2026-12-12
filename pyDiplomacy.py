@@ -1,6 +1,10 @@
 # Deepseek, GPT 4o, Gemini, Azure AI Service (phi)????, MEta LLama, Grok? there's also one called claude
 import re
+from typing import Literal
 
+from diplomacy.engine.renderer import Renderer
+from pydantic import create_model
+from diplomacy import Game as Splingus_Splongus
 from gtts import gTTS
 import pyttsx3
 import requests
@@ -14,296 +18,37 @@ from openai import OpenAI
 from pydantic import BaseModel, Field
 from types import SimpleNamespace
 import threading
+import asyncio
+from openai import AsyncOpenAI, OpenAIError
 
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver import ActionChains, Keys
-from selenium.webdriver.support.select import Select
-from selenium.common import NoSuchElementException
-
-from aiTest import get_personality
 from flask_app import *
 
 mixer.init()
 
 
-class Tile:
-    name = ""
-    abbr = ""
-    land_adj = None
-    sea_adj = None
-    unit = None
-    supply = False
-
-    def __init__(self, name, land=True, unit=None):
-        self.name = name
-        self.land = land
-        self.unit = unit
-        self.land_adj = []
-        self.sea_adj = []
-
-    def __str__(self):
-        return self.name
-
-    def __repr__(self):
-        return self.abbr
-
-    def __eq__(self, t):
-        return self.abbr == t.abbr
-
-    def set_adj(self, land_tiles=[], sea_tiles=[]):
-        if not isinstance(land_tiles, list):
-            land_tiles = [land_tiles]
-        if not isinstance(sea_tiles, list):
-            sea_tiles = [sea_tiles]
-        for tile in land_tiles:
-            self.land_adj.append(tile)
-            tile.land_adj.append(self)
-        for tile in sea_tiles:
-            self.sea_adj.append(tile)
-            tile.sea_adj.append(self)
-
-    def set_unit(self, unit):
-        self.unit = unit
-        return self
-
-
-class CoastOnly(Tile):
-    parent = None
-
-    def __init__(self, name, parent, unit=None):
-        super().__init__(name, False, unit)
-        self.parent = parent
-
-    def set_unit(self, unit):
-        self.parent.set_unit(unit)
-        self.unit = unit
-        return self
-
-
-class MultiCoast(Tile):
-    nc = None
-    sc = None
-
-    def __init__(self, name, nc_name, sc_name, unit=None, unit_location="l"):
-        super().__init__(name, True, unit)
-        self.adj = []
-        self.nc = CoastOnly(name + " " + nc_name, self)
-        self.sc = CoastOnly(name + " " + sc_name, self)
-
-
-def createBoard():
-    board = {}
-    board["nao"] = nao = Tile("North Atlantic Ocean", False)
-    board["nwg"] = nwg = Tile("Norwegian Sea", False)
-    nwg.set_adj([], nao)
-    board["bar"] = bar = Tile("Barent's Sea", False)
-    bar.set_adj([], nwg)
-    board["stp"] = stp = MultiCoast("Saint Petersburg", "North Coast", "South Coast")
-    board["stp_nc"] = stp.nc
-    stp.nc.set_adj([], bar)
-    board["stp_sc"] = stp.sc
-    board["fin"] = fin = Tile("Finland")
-    fin.set_adj(stp, stp.sc)
-    board["bot"] = bot = Tile("Golf of Bothnia", False)
-    bot.set_adj([], [fin, stp.sc])
-    board["swe"] = swe = Tile("Sweden")
-    swe.set_adj(fin, [fin, bot])
-    board["nwy"] = nwy = Tile("Norway")
-    nwy.set_adj([swe, stp, fin], [swe, nwg, bar, stp.nc])
-    board["ska"] = ska = Tile("Skaggerak", False)
-    ska.set_adj([], [swe, nwy])
-    board["nth"] = nth = Tile("North Sea", False)
-    nth.set_adj([], [nwg, ska, nwy])
-    board["edi"] = edi = Tile("Edinburgh")
-    edi.set_adj([], [nwg, nth])
-    board["cly"] = cly = Tile("Clyde")
-    cly.set_adj([edi], [edi, nao, nwg])
-    board["lvp"] = lvp = Tile("Liverpool")
-    lvp.set_adj([edi, cly], [nao, cly])
-    board["iri"] = iri = Tile("Irish Sea", False)
-    iri.set_adj([], [lvp, nao])
-    board["yor"] = yor = Tile("Yorkshire")
-    yor.set_adj([edi, lvp], [nth, edi])
-    board["hel"] = hel = Tile("Helgoland Bight", False)
-    hel.set_adj([], [nth])
-    board["den"] = den = Tile("Denmark")
-    den.set_adj([swe], [swe, nth, ska, hel])
-    board["bal"] = bal = Tile("Baltic Sea", False)
-    bal.set_adj([], [den, swe, bot])
-    board["lvn"] = lvn = Tile("Livonia")
-    lvn.set_adj([stp], [bal, bot, stp.sc])
-    board["mos"] = mos = Tile("Moscow")
-    mos.set_adj([lvn, stp])
-    board["war"] = war = Tile("Warsaw")
-    war.set_adj([mos, lvn])
-    board["pru"] = pru = Tile("Prussia")
-    pru.set_adj([lvn, war], [lvn, bal])
-    board["ber"] = ber = Tile("Berlin")
-    ber.set_adj([pru], [pru, bal])
-    board["kie"] = kie = Tile("Kiel")
-    kie.set_adj([ber, den], [ber, den, bal, hel])
-    board["hol"] = hol = Tile("The Netherlands")
-    hol.set_adj([kie], [kie, hel, nth])
-    board["bel"] = bel = Tile("Belgium")
-    bel.set_adj([hol], [nth, hol])
-    board["pic"] = pic = Tile("Picardy")
-    pic.set_adj([bel], [bel])
-    board["bre"] = bre = Tile("Brest")
-    bre.set_adj([pic], [pic])
-    board["mao"] = mao = Tile("Mid Atlantic Ocean", False)
-    mao.set_adj([], [nao, iri, bre])
-    board["eng"] = eng = Tile("English Channel", False)
-    eng.set_adj([], [mao, iri, bre, pic, bel])
-    board["wal"] = wal = Tile("Wales")
-    wal.set_adj([lvp, yor], [iri, eng, lvp])
-    board["lon"] = lon = Tile("London")
-    lon.set_adj([wal, yor], [wal, yor, nth, eng])
-    board["gas"] = gas = Tile("Gascony")
-    gas.set_adj([bre], [mao, bre])
-    board["par"] = par = Tile("Paris")
-    par.set_adj([bre, gas, pic])
-    board["bur"] = bur = Tile("Burgundy")
-    bur.set_adj([par, bel, pic, gas])
-    board["ruh"] = ruh = Tile("Ruhr")
-    ruh.set_adj([bur, bel, hol, kie])
-    board["mun"] = mun = Tile("Munich")
-    mun.set_adj([ruh, bur, ber, kie])
-    board["boh"] = boh = Tile("Bohemia")
-    boh.set_adj([mun])
-    board["sil"] = sil = Tile("Silesia")
-    sil.set_adj([boh, mun, ber, pru, war])
-    board["gal"] = gal = Tile("Galacia")
-    gal.set_adj([war, sil, boh])
-    board["ukr"] = ukr = Tile("Ukraine")
-    ukr.set_adj([gal, mos, war])
-    board["sev"] = sev = Tile("Sevastopol")
-    sev.set_adj([ukr, mos])
-    board["rum"] = rum = Tile("Rumania")
-    rum.set_adj([sev, ukr, gal], [sev])
-    board["bud"] = bud = Tile("Budapest")
-    bud.set_adj([rum, gal])
-    board["vie"] = vie = Tile("Vienna")
-    vie.set_adj([bud, gal, boh])
-    board["tyr"] = tyr = Tile("Tyrolia")
-    tyr.set_adj([vie, boh, mun])
-    board["pie"] = pie = Tile("Piedmont")
-    pie.set_adj([tyr])
-    board["mar"] = mar = Tile("Marseilles")
-    mar.set_adj([pie, bur, gas], [pie])
-    board["spa"] = spa = MultiCoast("Spain", "North Coast", "South Coast")
-    board["spa_nc"] = spa.nc
-    board["spa_sc"] = spa.sc
-    spa.set_adj([mar, gas])
-    spa.nc.set_adj([], [mao, gas])
-    spa.sc.set_adj([], [mao, mar])
-    board["por"] = por = Tile("Portugal")
-    por.set_adj([spa], [mao, spa.nc, spa.sc])
-    board["wes"] = wes = Tile("West Mediterranean", False)
-    wes.set_adj([], [mao, spa.sc])
-    board["naf"] = naf = Tile("North Africa")
-    naf.set_adj([], [mao, wes])
-    board["lyo"] = lyo = Tile("Gulf of Lyon", False)
-    lyo.set_adj([], [spa.sc, mar, pie, wes])
-    board["tys"] = tys = Tile("Tyrrhenian Sea", False)
-    tys.set_adj([], [lyo, wes])
-    board["tun"] = tun = Tile("Tunis")
-    tun.set_adj([naf], [naf, wes, tys])
-    board["tus"] = tus = Tile("Tuscany")
-    tus.set_adj([pie], [pie, lyo, tys])
-    board["rom"] = rom = Tile("Rome")
-    rom.set_adj([tus], [tus, tys])
-    board["nap"] = nap = Tile("Naples")
-    nap.set_adj([rom], [rom, tys])
-    board["ion"] = ion = Tile("Ionian Sea", False)
-    ion.set_adj([], [nap, tun, tys])
-    board["apu"] = apu = Tile("Apulia")
-    apu.set_adj([nap, rom], [ion, nap])
-    board["ven"] = ven = Tile("Venice")
-    ven.set_adj([pie, tyr, tus, rom, apu], [apu])
-    board["adr"] = adr = Tile("Adriatic Sea", False)
-    adr.set_adj([], [ion, ven, apu])
-    board["tri"] = tri = Tile("Trieste")
-    tri.set_adj([bud, vie, tyr, ven], [ven, adr])
-    board["alb"] = alb = Tile("Albania")
-    alb.set_adj([tri], [tri, adr, ion])
-    board["ser"] = ser = Tile("Serbia")
-    ser.set_adj([tri, bud, alb, rum])
-    board["gre"] = gre = Tile("Greece")
-    gre.set_adj([alb, ser], [alb, ion])
-    board["bul"] = bul = MultiCoast("Bulgaria", "East Coast", "South Coast")
-    board["bul_ec"] = bul.nc
-    board["bul_sc"] = bul.sc
-    bul.set_adj([ser, gre, rum])
-    bul.nc.set_adj([], rum)
-    bul.sc.set_adj([], gre)
-    board["bla"] = bla = Tile("Black Sea", False)
-    bla.set_adj([], [sev, rum, bul.nc])
-    board["con"] = con = Tile("Constantinople")
-    con.set_adj([bul], [bul.sc, bul.nc, bla])
-    board["aeg"] = aeg = Tile("Aegean Sea", False)
-    aeg.set_adj([], [gre, bul.sc, con])
-    board["eas"] = eas = Tile("East Mediterranean", False)
-    eas.set_adj([], [aeg, ion])
-    board["smy"] = smy = Tile("Smyrna")
-    smy.set_adj([con], [con, aeg, eas])
-    board["ank"] = ank = Tile("Ankara")
-    ank.set_adj([con, smy], [con, bla])
-    board["arm"] = arm = Tile("Armenia")
-    arm.set_adj([smy, ank, sev], [ank, bla, sev])
-    board["syr"] = syr = Tile("Syria")
-    syr.set_adj([arm, smy], [smy, eas])
-    for abbr, tile in board.items():
-        tile.abbr = abbr
-    supply_centres = ["vie", "bud", "tri", "par", "mar", "bre", "ber", "mun", "kie", "ven", "rom", "nap", "con", "smy",
-                      "ank", "mos", "war", "sev", "stp", "lvp", "lon", "edi", "nwy", "swe", "den", "bel", "hol", "spa",
-                      "por", "tun", "gre", "bul", "rum", "ser"]
-    for sc in supply_centres:
-        board[sc].supply = True
-    return board
-
-
-board = createBoard()
-
-
-# ----------------------------------------------------------------------------------------------------------------------------
-
-# for tile in board.values():
-# print("~"+str(tile) +":\nLand: "+str(tile.land_adj)+"\nSea: "+str(tile.sea_adj)+"\n")
 class Country(Enum):
-    AUSTRIA = "Austria"
-    ENGLAND = "England"
-    FRANCE = "France"
-    GERMANY = "Germany"
-    ITALY = "Italy"
-    RUSSIA = "Russia"
-    TURKEY = "Turkey"
-
-
-class YN(Enum):
-    Y = "yes"
-    N = "no"
-
-
-class Unit(Enum):
-    ARMY = 'a'
-    FLEET = 'f'
-
-
-class MoveType(Enum):
-    HOLD = "hold"
-    MOVE = "move"
-    SUPPORT = "support"
-    CONVOY = "convoy"
-
-
-class YesNo(BaseModel):
-    yn: YN
+    AUSTRIA = "AUSTRIA"
+    ENGLAND = "ENGLAND"
+    FRANCE = "FRANCE"
+    GERMANY = "GERMANY"
+    ITALY = "ITALY"
+    RUSSIA = "RUSSIA"
+    TURKEY = "TURKEY"
 
 
 class Message(BaseModel):
     to: list[Country]
     body: str
+
+
+class Discussion(BaseModel):
+    messages: list[Message]
+    turn_readiness: float = Field(
+        description="A confidence interval between 0 and 1 on how confident you are that you have finished discussion and are ready to move on")
+
+
+class Retreat(BaseModel):
+    destination: str = Field(description="Map tile this unit should retreat to, or DISBAND to delete it")
 
 
 class MessageWithSender:
@@ -329,259 +74,31 @@ class MessageWithSender:
         return out
 
 
-class UnitLocation(BaseModel):
-    utype: Unit
-    location: str = Field(description="Map tile this unit is located on. 3 letter string (except for split coasts)")
-
-
-class Order(BaseModel):
-    unit: UnitLocation
-    mtype: MoveType
-    # Having more than one unitlocation causes a crash that doesn't seem possible to debug
-    target_start: str = Field(
-        "Map tile the unit targeted starts on. In the case of a move or hold, identical to the units location. Otherwise the tile on which the unit that 'unit' is targetting is located.")
-    target_end: str = Field(
-        "The tile the unit should end up on for a move or the tile the target should end up on for a support or convoy. Same as target start for a support hold. Unused for simple holds.")
-
-
-class InvalidOrder(BaseModel):
-    reason: str
-
-    def check_validity(self, country):
-        return False, self.reason
-
-    def __str__(self):
-        return "Malformed Order"
-
-
-class StrictOrder(BaseModel):
-    # A more easy to process format of order. Doesn't guaruntee validity, but does guaruntee that all tiles referenced exist.
-    mtype: MoveType
-    unit: UnitLocation
-    target_start: UnitLocation | None
-    target_end: str | None
-
-    def check_validity(self, country):
-        # This doesn't guaruntee that the move is 100% possible, just performs some basic sanity checks
-        def a_f(x):
-            return "a fleet " if x == "f" else "an army "
-
-        tile_self = board[self.unit.location]
-        if self.target_start is not None:
-            tile_target = board[self.target_start.location]
-        if self.target_end is not None:
-            tile_end = board[self.target_end]
-
-        if tile_self.unit[1] != country:
-            return False, "The selected unit on " + self.unit.location + "is foriegn. You may only order your own units."
-        if tile_self.unit[0] != self.unit.utype.value:
-            return False, "The selected unit on tile " + self.unit.location + " is " + a_f(
-                tile_self.unit[0]) + "not " + a_f(self.unit.utype.value)
-
-        if self.mtype == MoveType.HOLD:
-            return True, "Hold is valid"
-
-        if self.mtype != MoveType.MOVE:
-            if self.target_start.location == self.unit.location:
-                return False, "A unit may not support itself."
-        if self.mtype == MoveType.CONVOY and tile_target.unit[0] == "f":
-            return False, "You may only convoy armies, not fleets."
-
-        self_adjacent = []
-        if self.unit.utype == Unit.FLEET:
-            self_adjacent = tile_self.sea_adj
-        else:
-            self_adjacent = tile_self.land_adj
-        if self.mtype == MoveType.MOVE:
-            if tile_end not in self_adjacent:
-                return False, self.unit.location + " and " + self.target_end + " are not adjacent. " + self.unit.location + " is adjacent to " + str(
-                    board[self.unit.location].land_adj) + " by land and " + str(
-                    board[self.unit.location].sea_adj) + " by sea."
-            else:
-                return True, "Move is valid."
-
-        if tile_target.unit[0] == "f":  # TODO: I don't think this logic is entirely correct.
-            target_adjacent = tile_target.sea_adj
-        else:
-            target_adjacent = tile_target.land_adj
-        if self.unit.utype == Unit.FLEET:
-            # Checks if a unit can actually support the target eg an army can't wade across an ocean to support a fleet
-            supportable_adjacent = tile_target.sea_adj + tile_target.land_adj
-        else:
-            supportable_adjacent = tile_target.land_adj
-
-        if self.mtype == MoveType.SUPPORT:
-            if self.target_start.location == self.unit.location:
-                return False, "A unit may not support itself."
-            if tile_target not in self_adjacent:
-                return False, self.unit.location + " and " + self.target_start.location + " are not adjacent. " + self.unit.location + " is adjacent to " + str(
-                    board[self.unit.location].land_adj) + " by land and " + str(
-                    board[self.unit.location].sea_adj) + " by sea."
-            elif self.target_start.location == self.target_end:
-                return True, "Support Hold is valid."
-            elif tile_end not in target_adjacent:
-                return False, self.target_start.location + " and " + self.target_end + " are not adjacent. " + self.target_start.location + " is adjacent to " + str(
-                    board[self.target_start.location].land_adj) + " by land and " + str(
-                    board[self.target_start.location].sea_adj) + " by sea."
-            elif tile_end not in supportable_adjacent:
-                return False, a_f(
-                    self.unit.utype) + " is unable to support " + self.target_start.location + " to " + self.target_end + " as " + a_f(
-                    self.unit.utype) + " cannot move to that tile."
-            else:
-                return True, "Support is valid."
-
-        def find_convoy_tile(target, start):
-            valid = [start.adjacent]
-            checked = []
-            while len(valid) > 0:
-                new_valid = []
-                for tile in valid:
-                    if tile == target:
-                        return True
-                    if tile.unit[0] == "f" and tile not in checked:
-                        new_valid.append(tile)
-                    checked.append(tile)
-                valid = new_valid
-            return False
-
-        # Move Type is Convoy
-        if tile_target not in self_adjacent:
-            if not find_convoy_tile(tile_target, tile_self):
-                return False, self.unit.location + " and " + self.target_start.location + " are not adjacent, and there isn't a path of fleets between them."
-        if tile_end not in self_adjacent:
-            if not find_convoy_tile(tile_end, tile_self):
-                return False, self.unit.location + " and " + self.target_start.location + " are not adjacent, and there isn't a path of fleets between them."
-        return True, "Convoy is valid."
-
-    def __str__(self):
-        match self.mtype:
-            case MoveType.HOLD:
-                return self.unit.utype.value + " " + self.unit.location + " holds"
-            case MoveType.MOVE:
-                return self.unit.utype.value + " " + self.unit.location + " - " + self.target_end
-            case MoveType.SUPPORT:
-                return self.unit.utype.value + " " + self.unit.location + " supports " + self.target_start.utype.value + " " + self.target_start.location + " - " + self.target_end
-            case MoveType.CONVOY:
-                return self.unit.utype.value + " " + self.unit.location + " convoys a " + self.target_start.location + " - " + self.target_end
-
-
-def convert_order_to_strict(order):
-    global board
-
-    def try_simple_fixes(tile_code):
-        tile_code = tile_code.lower()
-        if tile_code in board.keys():
-            return tile_code
-        if tile_code[2:] in board.keys():
-            return tile_code[2:]
-        # Nuclear option
-        tile_code = tile_code.title()
-        for tile in board.values():
-            if tile.name == tile_code:
-                return tile.abbr
-        return None
-
-    if order.unit.location not in board.keys():
-        fix = try_simple_fixes(order.unit.location)
-        if fix is None:
-            return InvalidOrder(
-                reason=order.unit.location + " is not a recognised tile, please refer to the list provided.")
-        else:
-            order.unit.location = fix
-    if board[order.unit.location].unit is None:
-        return InvalidOrder(reason="There is no unit present on tile " + order.unit.location + ".")
-    if order.mtype == MoveType.HOLD:
-        return StrictOrder(
-            mtype=MoveType.HOLD,
-            unit=order.unit,
-            target_start=None,
-            target_end=None,
-        )
-    if order.target_end not in board.keys():
-        fix = try_simple_fixes(order.target_end)
-        if fix is None:
-            return InvalidOrder(
-                reason=order.target_end + " is not a recognised tile, please refer to the list provided.")
-        else:
-            order.target_end = fix
-    if order.mtype == MoveType.MOVE:
-        return StrictOrder(
-            mtype=MoveType.MOVE,
-            unit=order.unit,
-            target_start=None,
-            target_end=order.target_end,
-        )
-    if order.target_start not in board.keys():
-        fix = try_simple_fixes(order.target_start)
-        if fix is None:
-            return InvalidOrder(
-                reason=order.target_start + " is not a recognised tile, please refer to the list provided.")
-        else:
-            order.target_start = fix
-    if board[order.target_start].unit is None:
-        return InvalidOrder(reason="There is no unit present on tile " + order.target_start + ".")
-    return StrictOrder(
-        mtype=order.mtype,
-        unit=order.unit,
-        target_start=UnitLocation(utype=board[order.target_start].unit[0], location=order.target_start),
-        target_end=order.target_end,
-    )
-
-
-class Discussion(BaseModel):
-    messages: list[Message]
-    turn_readiness: float = Field(
-        description="A confidence interval between 0 and 1 on how confident you are that you have finished discussion and are ready to move on")
-
-
-class Orders(BaseModel):
-    orders: list[Order] = Field(description="An order for each of your units.")
-
-
-class Retreat(BaseModel):
-    destination: str = Field(description="Map tile this unit should retreat to, or DISBAND to delete it")
-
-
-class Build(BaseModel):
-    builds: list[UnitLocation] = Field(description="List of new units to be built this turn.")
-
-    def __str__(self):
-        return "Building units: " + str(self.builds)
-
-
-class Disband(BaseModel):
-    disbands: list[UnitLocation] = Field(description="List of locations of units to remove this turn.")
-
-    def __str__(self):
-        return "Disbanding units: " + str(self.disbands)
-
-
 class Voice:
-    RE_TILES = " (" + "".join((t + "|" if len(t) == 3 else "") for t in board.keys()) + ") "
-    RE_UNIT_TILES = re.compile("([af])" + RE_TILES)
-    RE_TILES = re.compile(RE_TILES)
+    # SE_API_KEY =
+    RE_TILES = None
     AVAILABLE = {
-        'Austria': [('streamElements', 'Michael'), ('streamElements', 'Karsten'), ('streamElements', 'Szabolcs'),
+        'AUSTRIA': [('streamElements', 'Michael'), ('streamElements', 'Karsten'), ('streamElements', 'Szabolcs'),
                     ('streamElements', 'hu-HU-Wavenet-A'), ('gTTS', 'hu hu')],
-        'Austria_at': [('streamElements', 'Michael'), ('streamElements', 'Karsten')],
-        'Austria_hu': [('streamElements', 'Szabolcs'), ('streamElements', 'hu-HU-Wavenet-A'), ('gTTS', 'hu hu')],
-        'England': [('streamElements', 'Sean'), ('gTTS', 'en co.uk'), ('streamElements', 'Emma'),
+        'AUSTRIA_at': [('streamElements', 'Michael'), ('streamElements', 'Karsten')],
+        'AUSTRIA_hu': [('streamElements', 'Szabolcs'), ('streamElements', 'hu-HU-Wavenet-A'), ('gTTS', 'hu hu')],
+        'ENGLAND': [('streamElements', 'Sean'), ('gTTS', 'en co.uk'), ('streamElements', 'Emma'),
                     ('streamElements', 'Geraint'), ('streamElements', 'Amy'), ('streamElements', 'en-GB-Wavenet-A'),
                     ('streamElements', 'en-GB-Wavenet-B')],
-        'France': [('streamElements', 'Mathieu'), ('streamElements', 'Celine'), ('streamElements', 'Chantal'),
+        'FRANCE': [('streamElements', 'Mathieu'), ('streamElements', 'Celine'), ('streamElements', 'Chantal'),
                    ('streamElements', 'Guillaume'), ('streamElements', 'fr-CA-Standard-A'),
                    ('streamElements', 'fr-CA-Standard-B'), ('streamElements', 'fr-CA-Standard-C'),
                    ('streamElements', 'fr-CA-Standard-D'), ('streamElements', 'fr-FR-Wavenet-A'),
                    ('streamElements', 'fr-FR-Wavenet-B'), ('gTTS', 'fr fr'), ('gTTS', 'fr ca')],
-        'Germany': [('streamElements', 'Hans'), ('streamElements', 'Marlene'), ('streamElements', 'Vicki'),
+        'GERMANY': [('streamElements', 'Hans'), ('streamElements', 'Marlene'), ('streamElements', 'Vicki'),
                     ('streamElements', 'de-DE-Wavenet-B'), ('streamElements', 'de-DE-Wavenet-A'), ('gTTS', 'de de')],
-        'Italy': [('streamElements', 'Carla'), ('streamElements', 'Bianca'), ('streamElements', 'Giorgio'),
+        'ITALY': [('streamElements', 'Carla'), ('streamElements', 'Bianca'), ('streamElements', 'Giorgio'),
                   ('streamElements', 'it-IT-Wavenet-A'), ('streamElements', 'it-IT-Wavenet-C'),
                   ('streamElements', 'it-IT-Wavenet-D'), ('gTTS', 'it it')],
-        'Russia': [('streamElements', 'Maxim'), ('streamElements', 'Tatyana'), ('streamElements', 'ru-RU-Wavenet-A'),
+        'RUSSIA': [('streamElements', 'Maxim'), ('streamElements', 'Tatyana'), ('streamElements', 'ru-RU-Wavenet-A'),
                    ('streamElements', 'ru-RU-Wavenet-B'), ('streamElements', 'ru-RU-Wavenet-C'),
                    ('streamElements', 'ru-RU-Wavenet-D'), ('gTTS', 'ru ru')],
-        'Turkey': [('streamElements', 'Filiz'), ('streamElements', 'tr-TR-Wavenet-A'),
+        'TURKEY': [('streamElements', 'Filiz'), ('streamElements', 'tr-TR-Wavenet-A'),
                    ('streamElements', 'tr-TR-Wavenet-B'), ('streamElements', 'tr-TR-Wavenet-C'),
                    ('streamElements', 'tr-TR-Wavenet-D'), ('streamElements', 'tr-TR-Wavenet-E'), ('gTTS', 'tr com.tr')],
         'Misc': [('pyttsx', 0), ('pyttsx', 1), ('streamElements', 'Heather'), ('streamElements', 'Linda'),
@@ -613,8 +130,16 @@ class Voice:
     def __repr__(self):
         return '{"service": "' + self.service + '", "name": "' + self.name + '"}'
 
+    CLEAN_RE = "[af]?(\s|^|\.|,|;)[a-z]{3}(\s|$)"
+
     @staticmethod
     def clean(txt):
+        return txt
+        '''if not Voice.RE_TILES:
+            Voice.RE_TILES = " (" + "".join((t + "|" if len(t) == 3 else "") for t in board.keys()) + ") "
+            Voice.RE_UNIT_TILES = re.compile("([af])" + Voice.RE_TILES)
+            Voice.RE_TILES = re.compile(Voice.RE_TILES)'''
+
         txt = txt.lower()
         txt = txt.replace("stp_sc", "stp")
         txt = txt.replace("stp_nc", "stp")
@@ -622,22 +147,39 @@ class Voice:
         txt = txt.replace("spa_nc", "spa")
         txt = txt.replace("bul_sc", "bul")
         txt = txt.replace("bul_ec", "bul")
-        txt = txt.replace("->","to")
-        txt = txt.replace(" - ", "to")
-        global board
-        while match := re.search(Voice.RE_UNIT_TILES, txt):
+        txt = txt.replace("->", "to")
+        txt = txt.replace(" - ", " to ")
+
+        three_letter_words = []
+        indexes = []
+        while match := re.search(Voice.CLEAN_RE, txt):
             i = match.span()[0]
-            txt = txt[:i] + ("army" if txt[i] == "a" else "fleet") + txt[i+1:]
-        while match := re.search(Voice.RE_TILES, txt):
+            if txt[i:i + 2] in ["a ", "f "]:
+                txt = txt[:i] + ("army" if txt[i:i + 2] == "a " else "fleet" if txt[i:i + 2] == "f " else txt[i]) + txt[
+                                                                                                                    i + 1:]
+            else:
+                if txt[i] in [" ", "\n"]:
+                    i += 1
+                try:
+                    txt = txt[:i] + board[txt[i: i + 3]].name + txt[i + 3:]
+                except KeyError:
+                    indexes.append(i)
+                    three_letter_words.append(txt[i: i + 3])
+                    txt = txt[:i] + txt[i + 3:]
+        for j in range(len(indexes)):
+            i = indexes[j]
+            txt = txt[:i] + three_letter_words[j] + txt[i:]
+
+        '''while match := re.search(Voice.RE_TILES, txt):
             i = match.span()[0]
-            txt = txt[:i+1] + board[txt[i+1: i+4]].name + txt[i + 4:]
+            txt = txt[:i + 1] + board[txt[i + 1: i + 4]].name + txt[i + 4:]'''
         return txt
 
     def say(self, txt):
         txt = self.clean(txt)
         if self.service == "streamElements":
             response = requests.get("https://api.streamelements.com/kappa/v2/speech",
-                                    params={"voice": self.name, "text": txt})
+                                    params={"voice": self.name, "text": txt})  # ,"Authorization":})
             fo = open("generated_audio.wav", "wb")
             fo.write(response.content)
             fo.close()
@@ -658,118 +200,15 @@ class Voice:
 
 
 class Player(SimpleNamespace):
-    global board
     ui = False
-    armies = None
-    fleets = None
-    home_supply = None
-    owned_tiles = None
     country = ""
     message_queue = []
     orders = None
 
-    def __init__(self, country, createUnits=True, ui=False):
+    def __init__(self, country, ui=False):
+        super().__init__()
         self.country = country
-        self.orders = []
-        self.home_supply = []
         self.ui = ui
-        match country:
-            case "Austria":
-                self.home_supply = [board["vie"], board["bud"], board["tri"]]
-            case "France":
-                self.home_supply = [board["par"], board["mar"], board["bre"]]
-            case "Germany":
-                self.home_supply = [board["mun"], board["ber"], board["kie"]]
-            case "Italy":
-                self.home_supply = [board["ven"], board["rom"], board["nap"]]
-            case "Turkey":
-                self.home_supply = [board["con"], board["smy"], board["ank"]]
-            case "Russia":
-                self.home_supply = [board["mos"], board["war"], board["sev"], board["stp"]]
-            case "England":
-                self.home_supply = [board["lvp"], board["lon"], board["edi"]]
-            case _:
-                raise Exception("Invalid Country")
-        if createUnits:
-            match country:
-                case "Austria":
-                    self.armies = [board["vie"].set_unit(("a", country)), board["bud"].set_unit(("a", country))]
-                    self.fleets = [board["tri"].set_unit(("f", country))]
-                case "France":
-                    self.armies = [board["par"].set_unit(("a", country)), board["mar"].set_unit(("a", country))]
-                    self.fleets = [board["bre"].set_unit(("f", country))]
-                case "Germany":
-                    self.armies = [board["ber"].set_unit(("a", country)), board["mun"].set_unit(("a", country))]
-                    self.fleets = [board["kie"].set_unit(("f", country))]
-                case "Italy":
-                    self.armies = [board["ven"].set_unit(("a", country)), board["rom"].set_unit(("a", country))]
-                    self.fleets = [board["nap"].set_unit(("f", country))]
-                case "Turkey":
-                    self.armies = [board["con"].set_unit(("a", country)), board["smy"].set_unit(("a", country))]
-                    self.fleets = [board["ank"].set_unit(("f", country))]
-                case "Russia":
-                    self.armies = [board["mos"].set_unit(("a", country)), board["war"].set_unit(("a", country))]
-                    self.fleets = [board["sev"].set_unit(("f", country)), board["stp_sc"].set_unit(("f", country))]
-                case "England":
-                    self.armies = [board["lvp"].set_unit(("a", country))]
-                    self.fleets = [board["lon"].set_unit(("f", country)), board["edi"].set_unit(("f", country))]
-                case _:
-                    raise Exception("Invalid Country")
-            self.owned_tiles = self.home_supply.copy()
-        else:
-            self.owned_tiles = []
-            self.armies = []
-            self.fleets = []
-
-    def add_army(self, tile):
-        if tile not in board or not board[tile].land:
-            return False
-        else:
-            self.armies.append(board[tile].set_unit(("a", self.country)))
-
-    def add_fleet(self, tile):
-        if tile not in board or (board[tile].land and board[tile].sea_adj == []):
-            return False
-        else:
-            self.fleets.append(board[tile].set_unit(("f", self.country)))
-
-    def remove_unit(self, tile):
-        if tile not in board:
-            return False
-        else:
-            t = board[tile]
-            if t.unit[1] != self.country:
-                return False
-            else:
-                if t.unit[0] == "a":
-                    self.armies.remove(t)
-                else:
-                    self.fleets.remove(t)
-                t.unit = None
-                return True
-
-    def remove_all_units(self):
-        for tile in self.armies + self.fleets:
-            tile.unit = None
-        self.armies = []
-        self.fleets = []
-
-    def set_units(self, commands):
-        # takes a list of string commands eg "a bud" and converts them to units.
-        self.remove_all_units()
-        for command in commands:
-            command = command.split(" ")
-            if command[0] == "a":
-                self.add_army(command[1])
-            elif command[0] == "f":
-                self.add_fleet(command[1])
-            else:
-                # Make an assumption about what type of unit to add DO NOT DO THIS IF FORWARD CONSISTENCY IS REQUIRED.
-                # This is used just to ask the AI to disband a unit. I don't feel morally wrong telling them they have an army instead of a fleet sometimes.
-                if board[command[0]].land:
-                    self.add_army(command[0])
-                else:
-                    self.add_fleet(command[0])
 
     def prompt(self, message):
         raise NotImplementedError
@@ -782,68 +221,309 @@ class Player(SimpleNamespace):
             socketio.emit("add_press", {"type": "banner", "text": message})
 
 
-class Game(SimpleNamespace):
-    global board
-    VALID_TILES = "The codes for provinces used by the system are as follows: nao, nwg, bar, stp, stp_nc, stp_sc, fin, bot, swe, nwy, ska, nth, edi, cly, lvp, iri, yor, hel, den, bal, lvn, mos, war, pru, ber, kie, hol, bel, pic, bre, mao, eng, wal, lon, gas, par, bur, ruh, mun, boh, sil, gal, ukr, sev, rum, bud, vie, tyr, pie, mar, spa, spa_nc, spa_sc, por, wes, naf, lyo, tys, tun, tus, rom, nap, ion, apu, ven, adr, tri, alb, ser, gre, bul, bul_ec, bul_sc, bla, con, aeg, eas, smy, ank, arm, syr"
-    # board_state = "Austria:\na bud\nf tri\na vie\nEngland:\nf edi\nf lon\na lvp\nFrance:\nf bre\na mar\na par\nGermany:\na ber\nf kie\na mun\nItaly:\nf nap\na rom\na ven\nRussia:\na mos\nf sev\nf stp_sc\na war\nTurkey:\nf ank\na con\na smy"
-    turn = 0
-    players = {}  # This is a class property not an object property, but since it doesn't make sense to have more than one game this is fine.
-    # supply_control = {"Austria": ["vie","bud","tri"], "England": ["edi","lon","lvp"], "France": ["bre","mar","par"], "Germany": ["ber","kie","mun"], "Italy": ["nap","rom","ven"], "Russia": ["mos","sev","stp","war"], "Turkey": ["ank","con","smy"], "Unoccupied": ["bel","hol","nwy","swe","spa","por","tun","rum","bul","gre","den"]}
-    supply_control = {"Austria": {"vie", "bud", "tri", "ser"}, "England": {"edi", "lon", "lvp", "hol"},
-                      "France": {"bre", "mar", "par"}, "Germany": {"ber", "kie", "mun", "den"},
-                      "Italy": {"nap", "rom", "ven"}, "Russia": {"mos", "sev", "stp", "war", "swe"},
-                      "Turkey": {"ank", "con", "smy", "bul"},
-                      "Unoccupied": {"bel", "nwy", "spa", "por", "tun", "rum", "gre"}}
+class Game(Splingus_Splongus):
+    def unit_location_str(self):
+        return "Units are located as follows: " + str({
+            power_name: power.units
+            for power_name, power in self.powers.items()
+        })
 
     def supply_control_str(self):
         supply = "Control of supply centres is as follows: "
-        for country, centres in self.supply_control.items():
-            supply += country + ": "
-            for centre in centres:
-                supply += centre + ", "
-        return supply[:-2]
+        scs = self.map.centers
+        owned_scs = {sc for power in scs.values() for sc in power}
+        scs["NEUTRAL"] = set(self.map.scs) - owned_scs
+        return supply + str(scs)
 
     def board_state(self):
-        out = "The current state of the board is:\n"
-        for country in self.players.keys():
-            out += country + ":\n"
-            for army in self.players[country].armies:
-                out += "a " + army.abbr + "\n"
-            for fleet in self.players[country].fleets:
-                out += "f " + fleet.abbr + "\n"
-        return out
+        return self.unit_location_str() + "\n" + self.supply_control_str()
 
     def start_turn(self):
-        season = "Spring" if self.turn % 3 == 0 else "Autumn" if self.turn % 3 == 1 else "Winter"
-        return f"It is turn {self.turn + 1}; {season} {self.turn // 3 + 1901}\n{self.board_state()}\n" + (
-            "Units on supply centres at this end of this turn will capture them.\n" if season == "Autumn" else "")
+        return f"The current phase is {self.phase.lower()}|\n{self.board_state()}\n" + (
+            "Units on supply centres at this end of this turn will capture them.\n" if self.phase[:4] == "FALL" else "")
 
+
+STARTING_HOME_PROVINCES = {
+    'AUSTRIA': ['BOH', 'TYR', 'GAL'],
+    'ENGLAND': ['CLY', 'YOR', 'WAL'],
+    'FRANCE': ['PIC', 'BUR', 'GAS'],
+    'GERMANY': ['RUH', 'PRU', 'SIL'],
+    'ITALY': ['PIE', 'TUS', 'APU'],
+    'RUSSIA': ['FIN', 'LVN', 'UKR'],
+    'TURKEY': ['ARM', 'SYR'],
+}
 
 game = Game()
+for power_name, locs in STARTING_HOME_PROVINCES.items():
+    game.powers[power_name].influence.extend(locs)
+game.renderer = Renderer(game, svg_path="base.svg")
+
+
+# class OpenAIController():
+
+class YN(Enum):
+    Y = "yes"
+    N = "no"
+
+
+class YesNo(BaseModel):
+    yn: YN
 
 
 class OpenAIPlayer(Player):
-    global board
     global game
     message_queue = None
     history = None
+    ai_name = "ChatGPT"
     last_polled = time()
+    summaries = []
+    DEFAULT_CHAT_TEMP = 1.3
+    DEFAULT_REASONING_TEMP = 0.1
+    SUMMARY_CLIENT = OpenAI(api_key=environ["GEMINI_API_KEY"],
+                            base_url="https://generativelanguage.googleapis.com/v1beta/openai/")
+    TRAIT_BUCKETS = {
+        # TIER 1: Core temperament adjectives (Zero readability friction — Pick 2)
+        "temperament": ["", "chaotic", "lawful", "evil", "moral", "friendly", "devious", "cunning", "impatient",
+                        "quirky", "distracted", "unhinged", "whimsical", "extremely excitable", "zen", "efficient",
+                        "yapper", "cold", "warm", "sycophantic", "condescending", "contrarian", "broken", "ancient",
+                        "childish", "trendy", "fae", "impish", "indomitable", "brooding", "nurturing", "ambitious",
+                        "massive risk taker", "neurotic", "gleeful", "gloomy", "melodramatic", "deadpan", "offputting",
+                        "goofball", "steadfast", "paranoid", "hot-headed", "genius", "creative",
+                        "self-assured", "insecure", "flamboyant", "understated", "pedantic", "anarchic", "Fastidious",
+                        "superstitious", "fatalistic", "pompous", "self-deprecating", "poetic", "blunt", "polite",
+                        "crass", "cryptic", "oversharing", "optimistic", "cynical", "apathetic", "boastful", "humble",
+                        "gossipy", "sarcastic", "nostalgic", "philosophical", "whiny", "imperious", "folksy", "panicky",
+                        "smug", "gallant", "snobby", "jovial", "patient", "punk", "neo-liberal", "communist",
+                        "trusting", "dapper", "brilliant", "magnificant", "logical", "Diligent", "enterprising",
+                        "Debonair", "approachable", "original", "Effusive", "Beguiling", "Pithy", "wistful", "vain",
+                        "callous"],
 
-    def __init__(self, country, api_key, model, api_url="", random_voice=True, personality="", ui=False):
+        # TIER 2: Motives, habits & readable voices (Low friction — Pick 1)
+        "flavour_and_voice": [
+            "secretly in love with the " + random.choice(list(game.powers.keys())) + " player",
+            "despises the " + random.choice(list(game.powers.keys())) + " player",
+            "trustworthy",
+            "untrustworthy",
+            "would do any bet",
+            "loose-lips: repeatedly leak information to other countries. the information must be real, DO NOT make up anything not in history",
+            "allude to some shady dealings you have on, but don't ever mention what they actually are, even when pushed",
+            "constantly lie about other player's moves",
+            "very occasionally asks one question that's way too personal",
+            "keeps making references to stories from their childhood",
+            "act as though you are a diplomat for a regime you really dislike and are bad at hiding it",
+            "decide a favourite word and try to sneak it in",
+            "in each of your responses, one of the words must appear twice",
+            "only speaks in 3rd person",
+            "extremely formal Victorian diplomat",
+            "1920s mobster boss",
+            "a total bro",
+            "surfer dude",
+            "drunk",
+            "speaks exclusively in questions. every single sentence must end with a question mark",
+            "insists on giving every military move an overly dramatic spy-thriller codename (e.g., 'Operation Midnight Velvet')",
+        ],
+
+        # TIER 3: Heavy jargon, broken grammar & formatting gimmicks (High friction — Pick 0 or 1)
+        "high_friction": [
+            "finance speculator: loves stocks and crypto and gives unsolicited investment advice",
+            "treats the entire war like a passive-aggressive corporate HR email thread",
+            "caveman",
+            "astrologer, loves tarot and will base their attitude on the alignment of the stars and moon",
+            "must speak like a Dr. Seuss book",
+            "addicted to Twitch slang",
+            "uses plenty of cringe anime weeaboo lingo / japaneseisms",
+            "texts like a bored teenager using lowercase and abbreviations",
+            "massively overuses emoji",
+            "use as many metaphors as you can while still getting the point across",
+            f'obsessed with claiming {random.choice(["Belgium", "Holland", "Denmark", "Sweden", "Norway", "Spain", "Portugal", "Tunis", "Serbia", "Greece", "Rumania", "Bulgaria"])} as your "crown jewel"—constantly scheme, trade favours, and negotiate to secure it without abandoning your home defence',
+        ],
+        # TIER 4
+        "thermonuclear_bomb": [
+            "can't use the letter " + random.choice(
+                ["a", "e", "i", "o", "u", "s", "t"]) + " while messaging other players"
+        ]
+    }
+    neighbours = {
+        "AUSTRIA": {"RUSSIA", "ITALY", "TURKEY", "GERMANY"},
+        "ENGLAND": {"RUSSIA", "GERMANY", "FRANCE"},
+        "FRANCE": {"ITALY", "GERMANY", "ENGLAND"},
+        "GERMANY": {"RUSSIA", "ITALY", "ENGLAND", "FRANCE", "AUSTRIA"},
+        "ITALY": {"TURKEY", "GERMANY", "ENGLAND", "AUSTRIA"},
+        "RUSSIA": {"TURKEY", "GERMANY", "ENGLAND", "AUSTRIA"},
+        "TURKEY": {"RUSSIA", "ITALY", "AUSTRIA"},
+    }
+    PRESETS = {
+        "gemini_free": {
+            "ai_name": "Gemini",
+            "api_key_envar": "GEMINI_API_KEY",
+            "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "chat_model": "gemini-3.1-flash-lite",
+            "chat_rate_limit": 11,
+            "reasoning_model": "gemini-3.5-flash-lite",
+            "reasoning_rate_limit": 15
+        },
+        "gemini_pro": {
+            "ai_name": "Gemini",
+            "api_key_envar": "GEMINI_API_KEY",
+            "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "chat_model": "gemini-3.5-flash",
+            "chat_rate_limit": 1000,
+            "reasoning_model": "gemini-2.5-pro",
+            "reasoning_rate_limit": 150,
+            # Rate limits calculated assuming tier 1 usage, can be raised / removed manually.
+        },
+        "deepseek": {
+            "ai_name": "Deepseek",
+            "api_key_envar": "DEEPSEEK_API_KEY",
+            "api_url": "https://api.deepseek.com",
+            "chat_model": "deepseek-chat",
+            "reasoning_model": "deepseek-reasoner",
+        },
+        "gpt": {
+            "ai_name": "ChatGPT",
+            "api_key_envar": "OPENAI_API_KEY",
+            "chat_model": "gpt-4o-mini-2024-07-18",
+            "chat_rate_limit": 500,
+            "reasoning_model": "o4-mini-2025-04-16",
+            "reasoning-rate-limit": 1000,
+        },
+        "grok": {
+            "ai_name": "Grok",
+            "api_key_envar": "GROK_API_KEY",
+            "api_url": "https://api.x.ai/v1",
+            "chat_model": "deepseek-chat",
+        }
+
+    }
+
+    def __init__(self, country: str,
+                 preset=None, ai_name=None,
+                 api_key=None, api_url=None,
+                 chat_model=None, chat_temp=None, chat_rate_limit=None,
+                 reasoning_model=None, reasoning_temp=None, reasoning_rate_limit=None, reasoning_api_key=None,
+                 reasoning_api_url=None, random_voice=True, ui=False):
+        # Rate Limits are in messages / min.
+
+        if not ai_name or ai_name not in {'Gemini', 'ChatGPT', 'Deepseek' 'Grok', 'Claude'}:
+            ''' print(
+                "WARNING: The AI does not have a recognised name {'Gemini','ChatGPT','Grok','Claude', 'Deepseek'}. UI may not "
+                "behave correctly!!!")'''
+
         super().__init__(country, ui=ui)
         self.message_queue = []
         self.history = []
+
+        def pick_trait(traits, category):
+            if len(OpenAIPlayer.TRAIT_BUCKETS[category]) == 0:
+                return
+            choice = random.choice(OpenAIPlayer.TRAIT_BUCKETS[category])
+            traits.append(choice)
+            OpenAIPlayer.TRAIT_BUCKETS[category].remove(choice)
+
+        traits = []
+        for i in range(random.choice([1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 4])):
+            pick_trait(traits, "temperament")
+        pick_trait(traits, "flavour_and_voice")
+        if random.random() < 0.3:
+            pick_trait(traits, "high_friction")
+        if random.random() < 0.3:
+            pick_trait(traits, "thermonuclear_bomb")
+        traits = ", ".join(traits)
+
+        if len(traits) > 0:
+            response = OpenAIPlayer.SUMMARY_CLIENT.chat.completions.create(
+                model="gemini-3.1-flash-lite",
+                messages=[
+                    {"role": "developer",
+                     "content": "You are an expert LLM prompt writer. Your job is to summarise a provided 'Personality traits' into a maximum "
+                                "of 2 sentances instructing an llm how to act for its future prompts."
+                                " You **MUST** include all listed traits, even if they are nonsensical or contradictory. do not add your own traits, ONLY use the ones provided"},
+                    {"role": "user", "content": traits}
+                ]
+            )
+            sleep(70 / 15)
+            personality = response.choices[0].message.content
+        else:
+            personality = traits
+        print(country, personality)
+
+        self.system_prompt = f"You are playing a game of diplomacy as {country.title()}. {personality} You want to win the game. "
+        self.summaries = []
+        self.blanked_neighbours: set = OpenAIPlayer.neighbours[country]
 
         # history_file = open("history/" + country + ".txt", "r")
         # self.history = json.loads(history_file.read())
         # history_file.close()
 
-        self.system_prompt = f"You are playing a game of diplomacy as {country}. {personality} "
-        if api_url == "":
-            self.client = OpenAI(api_key=api_key)
+        if preset:
+            try:
+                preset = OpenAIPlayer.PRESETS[preset]
+            except KeyError:
+                raise ValueError("Selected AI preset not recognised.")
+
+            self.ai_name = preset["ai_name"]
+            api_key = environ[preset["api_key_envar"]]
+
+            # Read Preset
+            self.client = OpenAI(api_key=api_key, base_url=preset["api_url"])
+            self.chat_model = preset["chat_model"]
+            if "chat_rate_limit" in preset.keys():
+                self.chat_rate_limit = preset["chat_rate_limit"]
+            else:
+                self.chat_rate_limit = 0
+            if "chat_temp" in preset.keys():
+                self.chat_temp = preset["chat_temp"]
+            else:
+                self.chat_temp = OpenAIPlayer.DEFAULT_CHAT_TEMP
+            if "reasoning_model" in preset.keys():
+                self.reasoning_model = preset["reasoning_model"]
+                if "reasoning_rate_limit" in preset.keys():
+                    self.reasoning_rate_limit = preset["reasoning_rate_limit"]
+                else:
+                    self.reasoning_rate_limit = 0
+            else:
+                self.reasoning_model = None
+            if "reasoning_temp" in preset.keys():
+                self.reasoning_temp = preset["reasoning_temp"]
+            else:
+                self.reasoning_temp = OpenAIPlayer.DEFAULT_REASONING_TEMP
+            if "reasoning_api_url" in preset.keys():
+                self.reasoning_client = OpenAI(api_key=environ[preset["reasoning_api_key_envar"]],
+                                               base_url=preset["reasoning_api_url"])
+            else:
+                self.reasoning_client = None
+
+            # Overwrite Preset with args if specified
+            if chat_model:
+                self.chat_model = chat_model
+            if chat_rate_limit:
+                self.chat_rate_limit = chat_rate_limit
+            if chat_temp:
+                self.chat_temp = chat_temp
+            if reasoning_model:
+                self.reasoning_model = reasoning_model
+            if reasoning_rate_limit:
+                self.reasoning_rate_limit = reasoning_rate_limit
+            if reasoning_temp:
+                self.reasoning_temp = reasoning_temp
+
         else:
+            self.ai_name = ai_name
+            self.chat_model = chat_model
+            self.chat_rate_limit = chat_rate_limit if chat_rate_limit else 0
+            self.chat_temp = chat_temp if chat_temp else OpenAIPlayer.DEFAULT_CHAT_TEMP
             self.client = OpenAI(api_key=api_key, base_url=api_url)
-        self.model = model
+            if reasoning_model:
+                self.reasoning_model = reasoning_model
+                self.reasoning_rate_limit = reasoning_rate_limit if reasoning_rate_limit else chat_rate_limit if chat_rate_limit else 0
+                if reasoning_api_url:
+                    self.reasoning_client = OpenAI(api_key=reasoning_api_key, base_url=reasoning_api_url)
+            else:
+                self.reasoning_model = chat_model
+                self.reasoning_rate_limit = chat_rate_limit if chat_rate_limit else 0
+            self.reasoning_temp = reasoning_temp if reasoning_temp else OpenAIPlayer.DEFAULT_REASONING_TEMP
+
+        print(self.client.base_url)
 
         if random_voice:
             if random.random() < 0.7:
@@ -852,20 +532,35 @@ class OpenAIPlayer(Player):
                 v = random.choice(Voice.AVAILABLE["Misc"])
         else:
             match country:
-                case "Austria":
-                    v = ("streamElements", "Szabolcs")
-                case "France":
-                    v = ("streamElements", "fr-CA-Standard-C")
-                case "Germany":
-                    v = ("streamElements", "de-DE-Wavenet-B")
-                case "Italy":
-                    v = ('streamElements', 'it-IT-Wavenet-C')
-                case "Turkey":
-                    v = ("streamElements", "tr-TR-Wavenet-E")
-                case "Russia":
-                    v = ('streamElements', 'ru-RU-Wavenet-A')
-                case "England":
+                case "AUSTRIA":
+                    v = ("gTTS", "de at")
+                case "FRANCE":
+                    v = ("gTTS", "fr ca")
+                case "GERMANY":
+                    v = ("gTTS", "de de")
+                case "ITALY":
+                    v = ("gTTS", "it it")
+                case "TURKEY":
+                    v = ("gTTS", "en us")
+                case "RUSSIA":
+                    v = ('gTTS', 'ru ru')
+                case "ENGLAND":
                     v = ("gTTS", "en co.uk")
+            '''match country:
+                case "AUSTRIA":
+                    v = ("streamElements", "Szabolcs")
+                case "FRANCE":
+                    v = ("streamElements", "fr-CA-Standard-C")
+                case "GERMANY":
+                    v = ("streamElements", "de-DE-Wavenet-B")
+                case "ITALY":
+                    v = ('streamElements', 'it-IT-Wavenet-C')
+                case "TURKEY":
+                    v = ("streamElements", "tr-TR-Wavenet-E")
+                case "RUSSIA":
+                    v = ('streamElements', 'ru-RU-Wavenet-C')
+                case "ENGLAND":
+                    v = ("gTTS", "en co.uk")'''
         self.voice = Voice(v[0], v[1])
 
     def system_message(self, message):
@@ -877,31 +572,53 @@ class OpenAIPlayer(Player):
         history_file.write(json.dumps(self.history))
         history_file.close()
 
-    def prompt(self, text, response_format):
+    def prompt(self, text, response_format, reason=False):
         if text == "":
             return None
-        if time() - OpenAIPlayer.last_polled < 4.1:
-            sleep(4.1 - (time() - OpenAIPlayer.last_polled))
-        OpenAIPlayer.last_polled = time()
+        rate_limit = self.reasoning_rate_limit if reason else self.chat_rate_limit
+
+        if rate_limit > 0:
+            waiting_time = rate_limit / 60
+            if time() - OpenAIPlayer.last_polled < waiting_time:
+                sleep(waiting_time - (
+                        time() - OpenAIPlayer.last_polled) + 0.05)  # Add some time just in case an exact match makes the endpoint unhappy
+            OpenAIPlayer.last_polled = time()
+
+        model = self.chat_model
+        client = self.client
+        temp = self.chat_temp
+        if reason:
+            temp = self.reasoning_temp
+            if self.reasoning_model:
+                model = self.reasoning_model
+            if self.reasoning_client:
+                client = self.reasoning_client
 
         completion = None
-        while completion == None:
+        ecount = 0
+        while completion is None:
             try:
-                completion = self.client.beta.chat.completions.parse(
-                    model=self.model,
-                    messages=[
-                                 {"role": "developer", "content": self.system_prompt}] +
-                             self.history +
+                completion = client.chat.completions.parse(
+                    model=model,
+                    messages=[{"role": "developer", "content": self.system_prompt}] + self.summaries + self.history +
                              [{"role": "user", "content": text}],
                     response_format=response_format,
+                    temperature=temp
                 )
             except Exception as e:
-                print(e)
+                print("Gemini 400 details:", e.body)
+                raise e
+                ecount += 1
+                print(model, client, temp)
+                print("AAAAHHHH:", e)
                 sleep(10)
+                if ecount > 12:
+                    raise e
         return completion.choices[0].message.parsed
 
     def gen_discussion(self):
-        if self.orders != []:
+        # if game
+        if self.orders != [] and self.orders is not None:
             if self.message_queue == []:
                 # Don't bother generating a discussion if there's nothing to respond to.
                 return 1
@@ -932,6 +649,11 @@ class OpenAIPlayer(Player):
             prompt_text += message_text
         else:
             prompt_text += "You have no new messages, what would you like to send?"
+
+        if len(self.blanked_neighbours) > 0:
+            prompt_text += "(You have not yet talked to the following neighbours " + " ".join(
+                self.blanked_neighbours) + ")"
+
         discussion = self.prompt(prompt_text, Discussion)
 
         # Update and clear message history.
@@ -957,39 +679,58 @@ class OpenAIPlayer(Player):
                                "body": message.body})
             for country in message.to:
                 game.players[country.value].message_queue.append(message)
+                self.blanked_neighbours.discard(country)
 
         return discussion.turn_readiness
 
+    def summarise(self):
+        print(self.country)
+        x = [message["content"] + "\uE800" for message in self.history]
+        message = ""
+        for i in x:
+            message += i
+        model = self.chat_model
+        client = self.client
+        if self.reasoning_model:
+            model = self.reasoning_model
+        if self.reasoning_client:
+            client = self.reasoning_client
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "developer",
+                 "content": """You are a summarisation agent who's job is to make a summary of a Diplomacy player's interactions on a turn for them to read before placing their orders.
+                            You should ensure that all the important information is included.
+                            Give a line of response for each country the player has interacted with.
+                            The individual rounds of speech will be separated with the custom character \uE800 for convenience.
+                            You do not need to suggest moves for the player to make but should include what's been agreed with others.
+                            Include ONLY the summary, not surrounding text such as an intro sentence.
+                            """},
+                {"role": "user", "content": message}
+            ]
+        )
+        summary = response.choices[0].message.content
+        print(summary)
+        self.summaries.append({"role": "developer", "content": "Summary of " + game.turn_name() + " > " + summary})
+        self.history = []
+
     def gen_orders(self):
-        prompt_text = game.start_turn() + game.supply_control_str() + ". " + game.VALID_TILES + ". Please submit your orders for this turn."
-        orders = self.prompt(prompt_text, Orders)
-        for unused in range(3):
-            # print(orders)
-            # Give the AI 3 attempts to make a valid set of moves
-            errs = []
-            current_attempt = []
-            history_string = "Submit:\n"
-            for o in orders.orders:
-                a = convert_order_to_strict(o)
-                current_attempt.append(a)
-                valid, reason = a.check_validity(self.country)
-                if not valid:
-                    errs.append(reason)
-                history_string += str(a) + ", "
+        # self.summarise()
+        possible_orders = game.get_all_possible_orders()
+        orderable_locs = game.get_orderable_locations(self.country)
 
-            # print(current_attempt)
-            # print(errs)
-            self.history.append({"role": "assistant", "content": history_string})
-            if len(errs) == 0:
-                break
-            else:
-                prompt_text = game.start_turn() + game.supply_control_str() + ". " + game.VALID_TILES + ". Some of your orders have errors, please reveiw your orders, Errors:" + str(
-                    errs)
-                orders = self.prompt(prompt_text, Orders)
-                self.history = self.history[:-1]
+        fields = {}
+        for loc in orderable_locs:
+            valid_moves = tuple(possible_orders[loc])
+            if valid_moves:
+                # Field name e.g. "VIE" or "STP_SC" (slashes aren't valid Python identifiers)
+                field_name = loc.replace("/", "_")
+                fields[field_name] = (Literal[valid_moves], ...)
 
-        self.orders = current_attempt
-        return current_attempt
+        dynamic_pydantic_order_model = create_model(f"{self.country}Orders", **fields)
+        prompt_text = game.start_turn() + ". Please submit your orders for this turn."
+        self.orders = self.prompt(prompt_text, dynamic_pydantic_order_model)
+        return self.orders
 
     def gen_retreat(self, tile, options):
         prompt_text = "Your " + "unit" + " in " + tile + " has been dislodged please retreat the unit to one of the following options" + str(
@@ -1016,86 +757,19 @@ class OpenAIPlayer(Player):
             return self.prompt(prompt_text, Disband)
 
 
-def adjudicate(orders):
-    global board
-    global game
-    # print("Adjudicating")
-    valid_orders = {}
-    for key, order_list in orders.items():
-        # print(key)
-        new_order_list = []
-        doneTiles = []
-        for order in order_list:
-            if type(order) == Order:
-                order = convert_order_to_strict(order)
-            # print(order, order.check_validity(key))
-            if type(order) != InvalidOrder:
-                if order.check_validity(key)[0] == False:
-                    if board[order.unit.location].unit[1] == key:
-                        new_order = StrictOrder(mtype=MoveType.HOLD,
-                                                unit=UnitLocation(
-                                                    utype=board[order.unit.location].unit[0],
-                                                    location=order.unit.location),
-                                                target_start=None,
-                                                target_end=None)
-                        if new_order.unit.location not in doneTiles:
-                            doneTiles.append(new_order.unit.location)
-                            new_order_list.append(new_order)
-                else:
-                    if order.unit.location not in doneTiles:
-                        doneTiles.append(order.unit.location)
-                        new_order_list.append(order)
-                        valid_orders[key] = new_order_list
-
-    for key, order_list in valid_orders.items():
-        unit_tiles = set()
-        for tile in game.players[key].armies:
-            unit_tiles.add(tile.abbr)
-        for tile in game.players[key].fleets:
-            unit_tiles.add(tile.abbr)
-        order_tiles = set()
-        for order in order_list:
-            order_tiles.add(order.unit.location)
-        for tile in (unit_tiles - order_tiles):
-            valid_orders[key].append(StrictOrder(mtype=MoveType.HOLD,
-                                                 unit=UnitLocation(
-                                                     utype=board[tile].unit[0],
-                                                     location=tile),
-                                                 target_start=None,
-                                                 target_end=None))
-
-    '''print("\nValids")
-    for key, order_list in valid_orders.items():
-        print(key)
-        for order in order_list:
-            print(order, order.check_validity(key))'''
-    return valid_orders.values()
-
-
 OPENAI_KEY = environ["OPENAI_API_KEY"]
 GEMINI_KEY = environ["GEMINI_API_KEY"]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 game.players = {
-    "England": OpenAIPlayer("England", GEMINI_KEY, "gemini-2.0-flash", GEMINI_URL, False),
-    "Austria": OpenAIPlayer("Austria", GEMINI_KEY, "gemini-2.0-flash", GEMINI_URL, False,
-                            personality=get_personality(1), ui=True),
-    "Italy": OpenAIPlayer("Italy", GEMINI_KEY, "gemini-2.0-flash", GEMINI_URL, False, personality=get_personality(1)),
-    "Turkey": OpenAIPlayer("Turkey", GEMINI_KEY, "gemini-2.0-flash", GEMINI_URL, False, personality=get_personality(1)),
-    "Germany": OpenAIPlayer("Germany", GEMINI_KEY, "gemini-2.0-flash", GEMINI_URL, False, personality=get_personality(1)),
-    "Russia": OpenAIPlayer("Russia", GEMINI_KEY, "gemini-2.0-flash", GEMINI_URL, False, personality=get_personality(1)),
-    "France": OpenAIPlayer("France", GEMINI_KEY, "gemini-2.0-flash", GEMINI_URL, False, ),
+    "ENGLAND": OpenAIPlayer("ENGLAND", preset="gemini_free", random_voice=False),
+    "AUSTRIA": OpenAIPlayer("AUSTRIA", preset="gemini_free", random_voice=False, ui=True),
+    "ITALY": OpenAIPlayer("ITALY", preset="gemini_free", random_voice=False, ),
+    "TURKEY": OpenAIPlayer("TURKEY", preset="gemini_free", random_voice=False),
+    "GERMANY": OpenAIPlayer("GERMANY", preset="gemini_free", random_voice=False, ),
+    "RUSSIA": OpenAIPlayer("RUSSIA", preset="gemini_free", random_voice=False, ),
+    "FRANCE": OpenAIPlayer("FRANCE", preset="gemini_free", random_voice=False, ),
 }
-# Set up Selenium.
-driver = webdriver.Chrome()
-driver.get("https://www.backstabbr.com/")
-bs = open("../backstabbr.txt")
-session_cookie = bs.readline()
-bs.close()
-driver.add_cookie({"name": "session", "value": session_cookie})
-driver.get("https://www.backstabbr.com/sandbox/5114939252277248/")
-actions = ActionChains(driver)
-
 '''import pickle
 
 fo = open("history/dill.dat", "rb")
@@ -1104,234 +778,37 @@ fo.close()
 print(orders)'''
 
 
-# Selenium Functions
-def click_tile(abbr):
-    if abbr[3:] == "_nc" or abbr[3:] == "_sc" or abbr[3:] == "_ec":
-        abbr = abbr[:-3]
-    xoffset = 0
-    yoffset = 0
-    match abbr:
-        case "bar":
-            xoffset = 20
-            yoffset = -50
-        case "bot":
-            yoffset = 10
-            xoffset = -30
-        case "nwy":
-            xoffset = -20
-        case "lvp":
-            xoffset = 10
-        case "pru":
-            yoffset = 10
-        case "mao":
-            yoffset = -100
-        case "sev":
-            yoffset = -50
-        case "rum":
-            xoffset = 10
-    board_tile = board[abbr]
-    tile_id = "ter_"
-    if board_tile.land:
-        tile_id += abbr.title()
-    else:
-        tile_id += abbr.upper()
-    tile = driver.find_element(By.ID, tile_id)
-    actions.move_to_element_with_offset(tile, xoffset, yoffset).click().perform()
-
-
-def submit_orders():
-    driver.find_element(By.ID, "submit_orders_button").send_keys(Keys.ENTER)
-
-
 def screenshot_map():
-    # driver.maximize_window()
-    x = driver.find_element(By.TAG_NAME, "svg")
-    y = x.screenshot_as_png
-    fo = open("static/map.png", "wb")  # I know this isn't static anymore because we're changing it but nobody tell
-    # flask and we'll be ok.
-    fo.write(y)
-    fo.close()
-    print("refreshing")
-    socketio.emit("refresh_map", {})
-
-
-def get_map_state():
-    order_box = driver.find_element(By.ID, "orders-text")
-    map_state = ""
-    for row in order_box.find_elements(By.XPATH, "//tr"):
-        country = row.find_element(By.CLASS_NAME, "country").text
-        if country == "":
-            continue
-        else:
-            map_state += country + "\n"
-            for order in row.find_elements(By.CLASS_NAME, "orderstring"):
-                order_txt = order.text.lower()
-                order_txt = order_txt.replace("/", "_")
-                map_state += "\t" + order_txt + "\n"
-    screenshot_map()
-    return map_state
+    socketio.emit("refresh_map", {"new": game.render()})
 
 
 # Use selenium to input the orders into backstabbr, and then retreive the results.
-def end_season(orders):
+def end_season(all_orders):
     global game
-    global board
     socketio.emit("add_press", {"type": "banner", "text": "Orders are in: Adjudicating..."})
-    orders = adjudicate(orders)
-    # Input Orders
-    start_season = driver.find_element(By.ID, "history_current_season")
-    start_season = start_season.text.split(" ")[0]
-    for o in orders:
-        for order in o:
-            # sleep(0.5)
-            if order.mtype == MoveType.HOLD:
-                click_tile(order.unit.location)
-                click_tile(order.unit.location)
-            elif order.mtype == MoveType.MOVE:
-                click_tile(order.unit.location)
-                click_tile(order.target_end)
-            else:
-                click_tile(order.unit.location)
-                click_tile(order.target_start.location)
-                if order.mtype == MoveType.SUPPORT:
-                    button = driver.find_element(By.ID, "order_button_support")
-                else:
-                    button = driver.find_element(By.ID, "order_button_convoy")
-                button.click()
-                click_tile(order.target_end)
+    for country, orders in all_orders.items():
+        game.set_orders(country, list(vars(orders).values()))
+    screenshot_map()
+    sleep(10)
 
-    # Submit Orders
-    submit_orders()
+    phase = game.process()
+    screenshot_map()
+    print(phase.results)
+    results = {}
+    for u,r in phase.results.items():
+        if r != []:
+            results[u] = r
 
-    sleep(0.5)
-    # Grab Results & Take Screenshot
-    actions.move_to_element(driver.find_element(By.ID, "history_previous_season")).click().perform()
-    results = get_map_state()
     for player in game.players.values():
-        player.system_message(results)
-
-    # Grab Current Board State
-    actions.move_to_element(driver.find_element(By.ID, "history_next_season")).click().perform()
-
-    season = driver.find_element(By.ID, "history_current_season")
-    season = season.text.split(" ")[0]
-
-    if season == start_season:
-        # We have not moved forward, At least one unit must retreat
-        for danger in driver.find_elements(By.CLASS_NAME, "text-danger"):
-            country = danger.find_element(By.XPATH, "ancestor::tr//div[@class='country']").text
-            select = danger.find_element(By.XPATH, "following-sibling::select")
-            tile = select.get_attribute("territory").lower()
-            options = ["DISBAND"]
-            for option in select.find_elements(By.TAG_NAME, "option"):
-                option = option.get_attribute("value")
-                if option not in ["", "DISBAND"]:
-                    options.append(option.lower())
-            retreat = game.players[country].gen_retreat(tile, options).destination
-            select = Select(select)
-            if retreat.upper() == "DISBAND":
-                select.select_by_value(retreat.upper())
-            else:
-                select.select_by_value(retreat.title())
-        submit_orders()
-        season = driver.find_element(By.ID, "history_current_season")
-        season = season.text.split(" ")[0]
-
-    if season == "WINTER":
-        game.turn += 1
-        for row in driver.find_elements(By.CSS_SELECTOR, "#orders-text tr"):
-            try:
-                country = row.find_element(By.CLASS_NAME, "country").text
-            except NoSuchElementException:
-                country = ""
-            if country == "":
-                continue
-            else:
-                i = 0
-                tiles = []
-                num_builds = 0
-                for line in row.find_element(By.TAG_NAME, "td").text.split("\n"):
-                    # print("\t"+str(i)+"\t"+line)
-                    if line == "":
-                        break
-                    else:
-                        if i == 0:
-                            if line[-7:] == "builds.":
-                                num_builds = int(line[6])
-                            else:
-                                num_builds = - int(line[4])
-                        elif i == 1:
-                            pass
-                        else:
-                            if len(line) < 10:
-                                # Line length greater than 10 shows "occupied" is in the line and it is impossible to
-                                # build on this tile
-                                tiles.append(line.lower())
-                    i += 1
-
-                if num_builds != 0:
-                    change = game.players[country].gen_winter(num_builds, tiles)
-                    if num_builds > 0:
-                        ulocs = change.builds
-                    else:
-                        ulocs = change.disbands
-                    i = 1
-                    for uloc in ulocs:
-                        if i > abs(num_builds):
-                            break
-                        if num_builds > 0:
-                            if uloc.location in ["stp_sc", "stp_nc"]:
-                                radio_id = uloc.location[:3].title() + "_" + uloc.utype.value.upper() + uloc.location[
-                                                                                                        3:]
-                            else:
-                                radio_id = uloc.location.title() + "_" + uloc.utype.value.upper()
-                        else:
-                            loc = uloc.location[:3]
-                            if board[loc].land:
-                                loc = loc.title()
-                            else:
-                                loc = loc.upper()
-                            radio_id = "disband_" + loc
-
-                        try:
-                            actions.move_to_element(driver.find_element(By.ID, radio_id)).click().perform()
-                        except:
-                            pass
-                            # The AI generally doesn't have a hard time producing valid winter turns. if so, too bad!
-                        i += 1
-
-        submit_orders()
-        sleep(1)
-        actions.move_to_element(driver.find_element(By.ID, "history_previous_season")).click().perform()
-        print(get_map_state())
-
-        # Grab Current Board State
-        actions.move_to_element(driver.find_element(By.ID, "history_next_season")).click().perform()
-
-    order_box = driver.find_element(By.ID, "orders-text")
-    for row in order_box.find_elements(By.XPATH, "//tr"):
-        country = row.find_element(By.CLASS_NAME, "country").text
-        if country == "":
-            continue
-        else:
-            print(country)
-            units = []
-            for order in row.find_elements(By.CLASS_NAME, "orderstring"):
-                order_txt = order.text.lower()
-                order_txt = order_txt.replace("/", "_")
-                units.append(order_txt)
-                print("\t" + order_txt)
-            game.players[country].set_units(units)
-    game.turn += 1
+        player.system_message("Results for this phase are: "+str(results))
 
 
 def main():
-    sleep(5)
-    input("Press Enter to Start")
+    input("\n\n\nPress Enter to Start\n\n\n")
     screenshot_map()
     socketio.emit("add_press", {"type": "banner", "text": "Spring 1901"})
     gamers = [x for x in game.players.keys()]
-    SPEAKING_TURNS = 2  # 20
+    SPEAKING_TURNS = 3  # 20
 
     for j in range(5):
         submitted = set()
@@ -1349,7 +826,7 @@ def main():
                 # print(x)
                 # print(game.players[x].message_queue)
                 y = game.players[x].gen_discussion()
-                if x == "Austria":
+                if x == "AUSTRIA":
                     print(y)
                 # print(game.players[x].history)  # [-1]["content"])
                 # print(y)
@@ -1364,7 +841,6 @@ def main():
             game.players[country].message_queue = []
             game.players[country].orders = []
         end_season(orders)
-
 
 
 main_thread = threading.Thread(target=main)

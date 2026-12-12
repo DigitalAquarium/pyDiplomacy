@@ -2,7 +2,7 @@
 
      const socket = io();
 
-     var spectating = "Austria"
+     var spectating = "AUSTRIA"
 
      socket.on("add_press", function(msg, cb) {
         if (msg["type"] === "banner"){
@@ -18,13 +18,13 @@
 
             let cc = "";
             if (msg["recipients"].length > 1) {
-                cc = `<div class="cc">
-                        <div class="sender-name">cc</div>
-                            <div class="sender-flag-container">`
+                cc = '<div class="cc"> <div class="sender-name">cc</div> <div class="sender-flag-container">'
                 for (let i=0; i < msg["recipients"].length; i++){
-                    if (msg["recipients"][i] !== spectating){ cc.append(`<img src="/static/flags/${msg["recipients"][i]}.svg" class="press-flag">`)}
+                    if (msg["recipients"][i] !== spectating){
+                        cc = cc.concat(`<img src="/static/flags/${msg["recipients"][i]}.svg" class="press-flag">`)
+                    }
                 }
-                cc.append("</div></div>")
+                cc = cc.concat("</div></div>")
             }
 
             let head = `
@@ -62,7 +62,6 @@
         }
     });
     socket.on("refresh_map", function(msg, cb) {
-        console.log("e")
-        $("#map").attr("src","/static/map.png?uid=" + new Date().getTime())
+        $("#map").attr("src","data:image/svg+xml;charset=utf-8," + encodeURIComponent(msg["new"]))
     });
 });

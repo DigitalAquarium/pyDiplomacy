@@ -393,6 +393,11 @@
         </jdipNS:PROVINCE>
     </jdipNS:PROVINCE_DATA>
 
+    <pattern id="diagonal-stripe" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="16" height="16" fill="#e6e1d3" />
+      <line x1="8" y1="0" x2="8" y2="16" stroke="#c7c0ae" stroke-width="8" />
+    </pattern>
+
     <defs>
         <style type="text/css"><![CDATA[
 
@@ -408,7 +413,7 @@
 
         /* map and object features */
 
-        .impassable {fill:#ffffff; stroke:#000000; stroke-width:1}
+        .impassable, .neutral {fill: url(#diagonal-stripe); stroke:#000000; stroke-width:1}
 
         /* invisible click rects fill:none does not work */
 
@@ -422,28 +427,27 @@
         .provinceBlack {fill:url(#patternBlack)}
         .provinceBlue {fill:url(#patternBlue)}
 
-        .nopower {fill:antiquewhite;    stroke:#000000; stroke-width:1}
-        .water {fill:#c5dfea; stroke:#000000; stroke-width:1}
+        /* Terrain & Water */
+        .nopower {fill:#e6e1d3; stroke:#000000; stroke-width:1}
+        .water {fill:#739bc2; stroke:#000000; stroke-width:1}
 
-        .neutral {fill:#ffffff; stroke:#000000; stroke-width:1}
+        /* Territories */
+        .austria {fill:#e03e3e; stroke:#000000; stroke-width:1}
+        .england {fill:#a87be8; stroke:#000000; stroke-width:1}
+        .france  {fill:#2563eb; stroke:#000000; stroke-width:1}
+        .germany {fill:#6d7785; stroke:#000000; stroke-width:1}
+        .italy   {fill:#19965b; stroke:#000000; stroke-width:1}
+        .russia  {fill:#cbe9f7; stroke:#000000; stroke-width:1}
+        .turkey  {fill:#f7ca24; stroke:#000000; stroke-width:1}
 
-        .austria {fill:#d92b2b; stroke:#000000; stroke-width:1}
-        .england {fill:blueviolet; stroke:#000000; stroke-width:1}
-        .france {fill:#0050ff; stroke:#000000; stroke-width:1}
-        .germany {fill:#4b5563; stroke:#000000; stroke-width:1}
-        .italy {fill:#16a34a; stroke:#000000; stroke-width:1}
-        .russia {fill:#60a5fa; stroke:#000000; stroke-width:1}
-        .turkey {fill:#eab308; stroke:#000000; stroke-width:1}
-
-        /* unit colors, by power note that underscores are not supported */
-
-        .unitaustria {fill:red;}
-        .unitengland {fill:mediumpurple;}
-        .unitfrance {fill:royalblue;}
-        .unitgermany {fill:lightslategray;}
-        .unititaly {fill:forestgreen;}
-        .unitrussia {fill:deepskyblue;}
-        .unitturkey {fill:yellow;}
+        /* Units (note: underscores are not supported) */
+        .unitaustria {fill:#8c0d0d;}
+        .unitengland {fill:#5616ad;}
+        .unitfrance  {fill:#0d2f82;}
+        .unitgermany {fill:#181c24;}
+        .unititaly   {fill:#094729;}
+        .unitrussia  {fill:#ffffff;}
+        .unitturkey  {fill:#fff566;}
 
         /* order drawing styles, stroke and fill colors should not be specified */
 
