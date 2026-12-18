@@ -16,6 +16,8 @@ body{
 }
 #map{
     width: 100%;
+    background: url(/static/map_background.png);
+    background-size: contain;
 }
 #ui{
     display:flex;

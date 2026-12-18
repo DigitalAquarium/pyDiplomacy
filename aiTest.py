@@ -75,11 +75,14 @@ def get_personality(num_traits):
             model="gemini-3.5-flash-lite",
             messages=[
                 {"role": "developer",
-                 "content": "You are an expert LLM prompt writer. Your job is to summarise a provided 'Personality traits' into a maximum "
-                            "of 2 sentances instructing an llm how to act for its future prompts."
-                            " You **MUST** include all listed traits, even if they are nonsensical or contradictory. do not add your own traits, ONLY use the ones provided"},
+                 "content": "You are an expert, efficient, LLM prompt writer. "
+                            "Your must summarise, in your own words, a list of provided 'Personality traits' into a maximum of 3 fun sentences for an LLM to follow.\n"
+                            "The LLM you are writing for will be prompted as such \"You are playing a game of diplomacy as {country}. {|YOUR OUTPUT HERE|}\". "
+                            "The LLM needs to be advised on how to play to the best of their ability while still maintaining their personality.\n"
+                            "Your summary **MUST** include all listed traits, even if they are nonsensical or contradictory. As an expert prompt writer, you will write in plain english and NOT be influenced by the traits yourself."},
                 {"role": "user", "content": traits}
-            ]
+            ],
+            temperature=0.1
         )
         personality = response.choices[0].message.content
     else:
@@ -206,4 +209,4 @@ tts()
 #Rasalgethi - Austria
 #Despina - Russia'''
 
-get_personality(3)
+get_personality(5)

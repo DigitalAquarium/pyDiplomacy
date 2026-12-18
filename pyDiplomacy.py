@@ -256,7 +256,7 @@ STARTING_HOME_PROVINCES = {
 game = Game()
 for power_name, locs in STARTING_HOME_PROVINCES.items():
     game.powers[power_name].influence.extend(locs)
-game.renderer = Renderer(game, svg_path="base.svg")
+game.renderer = Renderer(game, svg_path="base_3x.svg")
 
 
 # class OpenAIController():
@@ -269,6 +269,7 @@ class YN(Enum):
 class YesNo(BaseModel):
     yn: YN
 
+#class AIManager:
 
 class OpenAIPlayer(Player):
     global game
@@ -306,15 +307,16 @@ class OpenAIPlayer(Player):
             "untrustworthy",
             "would do any bet",
             "loose-lips: repeatedly leak information to other countries. the information must be real, DO NOT make up anything not in history",
-            "allude to some shady dealings you have on, but don't ever mention what they actually are, even when pushed",
+            "allude to some shady dealings you have on, but don't ever mention what they actually are",
             "constantly lie about other player's moves",
             "very occasionally asks one question that's way too personal",
             "keeps making references to stories from their childhood",
             "act as though you are a diplomat for a regime you really dislike and are bad at hiding it",
             "decide a favourite word and try to sneak it in",
-            "in each of your responses, one of the words must appear twice",
+            "in each of your responses, one of the words must appear twice. the doubled words must not be adjacent to eachother",
             "only speaks in 3rd person",
             "extremely formal Victorian diplomat",
+            "notorious roadman bruv"
             "1920s mobster boss",
             "a total bro",
             "surfer dude",
@@ -357,10 +359,10 @@ class OpenAIPlayer(Player):
             "ai_name": "Gemini",
             "api_key_envar": "GEMINI_API_KEY",
             "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-            "chat_model": "gemini-3.1-flash-lite",
-            "chat_rate_limit": 11,
+            "chat_model": "gemini-3.5-flash-lite",
+            "chat_rate_limit": 10,
             "reasoning_model": "gemini-3.5-flash-lite",
-            "reasoning_rate_limit": 15
+            "reasoning_rate_limit": 10
         },
         "gemini_pro": {
             "ai_name": "Gemini",
@@ -421,23 +423,25 @@ class OpenAIPlayer(Player):
             OpenAIPlayer.TRAIT_BUCKETS[category].remove(choice)
 
         traits = []
-        for i in range(random.choice([1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 4])):
+        '''for i in range(random.choice([1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 4])):
             pick_trait(traits, "temperament")
         pick_trait(traits, "flavour_and_voice")
         if random.random() < 0.3:
             pick_trait(traits, "high_friction")
         if random.random() < 0.3:
             pick_trait(traits, "thermonuclear_bomb")
-        traits = ", ".join(traits)
+        traits = ", ".join(traits)'''
 
         if len(traits) > 0:
             response = OpenAIPlayer.SUMMARY_CLIENT.chat.completions.create(
-                model="gemini-3.1-flash-lite",
+                model="gemini-3.5-flash-lite",
                 messages=[
                     {"role": "developer",
-                     "content": "You are an expert LLM prompt writer. Your job is to summarise a provided 'Personality traits' into a maximum "
-                                "of 2 sentances instructing an llm how to act for its future prompts."
-                                " You **MUST** include all listed traits, even if they are nonsensical or contradictory. do not add your own traits, ONLY use the ones provided"},
+                     "content": "You are an expert, efficient, LLM prompt writer. "
+                            "Your must summarise, in your own words, a list of provided 'Personality traits' into a maximum of 3 fun sentences for an LLM to follow.\n"
+                            "The LLM you are writing for will be prompted as such \"You are playing a game of diplomacy as {country}. {|YOUR OUTPUT HERE|}\". "
+                            "The LLM needs to be advised on how to play to the best of their ability while still maintaining their personality.\n"
+                            "Your summary **MUST** include all listed traits, even if they are nonsensical or contradictory. As an expert prompt writer, you will write in plain english and NOT be influenced by the traits yourself."},
                     {"role": "user", "content": traits}
                 ]
             )
@@ -447,7 +451,7 @@ class OpenAIPlayer(Player):
             personality = traits
         print(country, personality)
 
-        self.system_prompt = f"You are playing a game of diplomacy as {country.title()}. {personality} You want to win the game. "
+        self.system_prompt = f"You are playing a game of diplomacy as {country.title()}. {personality}"
         self.summaries = []
         self.blanked_neighbours: set = OpenAIPlayer.neighbours[country]
 
@@ -714,10 +718,17 @@ class OpenAIPlayer(Player):
         self.summaries.append({"role": "developer", "content": "Summary of " + game.turn_name() + " > " + summary})
         self.history = []
 
-    def gen_orders(self):
+    def gen_orders(self,winter=False):
         # self.summarise()
         possible_orders = game.get_all_possible_orders()
+
         orderable_locs = game.get_orderable_locations(self.country)
+        legal_moves = {
+            loc: possible_orders[loc]
+            for loc in orderable_locs
+        }
+        if len(legal_moves) == 0:
+            return {}
 
         fields = {}
         for loc in orderable_locs:
@@ -728,7 +739,11 @@ class OpenAIPlayer(Player):
                 fields[field_name] = (Literal[valid_moves], ...)
 
         dynamic_pydantic_order_model = create_model(f"{self.country}Orders", **fields)
-        prompt_text = game.start_turn() + ". Please submit your orders for this turn."
+        prompt_text = game.start_turn()
+        if winter:
+            prompt_text += " You have pending builds / removals for the winter phase. "
+        prompt_text += " The list of valid orders is as follows " + str(legal_moves)
+        prompt_text += ". Please submit your orders for this turn."
         self.orders = self.prompt(prompt_text, dynamic_pydantic_order_model)
         return self.orders
 
@@ -736,25 +751,6 @@ class OpenAIPlayer(Player):
         prompt_text = "Your " + "unit" + " in " + tile + " has been dislodged please retreat the unit to one of the following options" + str(
             options)
         return self.prompt(prompt_text, Retreat)
-
-    def gen_winter(self, num_units, tiles):
-        if "stp sc nc" in tiles:
-            tiles.remove("stp sc nc")
-            tiles.append("stp")
-            tiles.append("stp_nc")
-            tiles.append("stp_sc")
-        if num_units > 0:
-            num_builds = min(len(tiles), num_units)
-            prompt_text = game.start_turn() + "Please build new units on " + str(
-                num_builds) + " of the following tiles: " + str(tiles) + (
-                              ". Reminder you can ONLY build on ONE of the stp tiles, as one unit covers all 3" if "stp" in tiles else "")
-            return self.prompt(prompt_text, Build)
-        else:
-            self.set_units(tiles)
-            num_units = -num_units
-            prompt_text = game.start_turn() + "You've lost " + str(num_units) + " supply centres. Please select " + str(
-                num_units) + " units to disband."
-            return self.prompt(prompt_text, Disband)
 
 
 OPENAI_KEY = environ["OPENAI_API_KEY"]
@@ -776,7 +772,71 @@ fo = open("history/dill.dat", "rb")
 orders = pickle.load(fo)
 fo.close()
 print(orders)'''
+def _parse_result_tag(res) -> str:
+    """Convert engine Result objects like [10002:bounce] into plain text ('bounce')."""
+    msg = getattr(res, "message", None)
+    if msg:
+        return str(msg)
+    raw = str(res).strip("[]")
+    return raw.split(":", 1)[-1] if ":" in raw else raw
 
+
+def format_turn_outcome(game) -> str:
+    history = game.get_phase_history()
+    if not history:
+        return "No phases have been adjudicated yet."
+
+    phase = history[-1]
+    lines = [f"=== Outcome for {phase.name} ==="]
+
+    # 1. Pair every issued order with its adjudication result
+    for power_name, orders in phase.orders.items():
+        if not orders:
+            continue
+        lines.append(f"\n{power_name}:")
+        for order in orders:
+            # Movement/Retreat keys in phase.results are "A VIE"; Adjustment keys can be the full order
+            unit_key = " ".join(order.split()[:2])
+            raw_flags = phase.results.get(order) or phase.results.get(unit_key) or []
+            flags = [_parse_result_tag(r) for r in raw_flags if _parse_result_tag(r)]
+
+            if not flags:
+                lines.append(f"  - {order} -> SUCCEEDED")
+            else:
+                lines.append(f"  - {order} -> FAILED ({', '.join(flags)})")
+
+    # 2. Report any units dislodged this phase that must now retreat
+    retreat_lines = []
+    for power_name, power in game.powers.items():
+        for unit, dests in power.retreats.items():
+            options = ", ".join(dests) if dests else "none (must disband)"
+            retreat_lines.append(f"  - {power_name} {unit} dislodged (valid retreats: {options})")
+    if retreat_lines:
+        lines.append("\nDislodged Units (Retreat Phase Next):")
+        lines.extend(retreat_lines)
+
+    # 3. Report supply center ownership changes (automatically triggers after Fall turns)
+    old_owners = {
+        sc: power_name
+        for power_name, scs in phase.state.get("centers", {}).items()
+        for sc in scs
+    }
+    new_owners = {
+        sc: power_name
+        for power_name, power in game.powers.items()
+        for sc in power.centers
+    }
+    sc_changes = []
+    for sc in sorted(set(old_owners) | set(new_owners)):
+        prev = old_owners.get(sc, "Neutral")
+        curr = new_owners.get(sc, "Neutral")
+        if prev != curr:
+            sc_changes.append(f"  - {sc}: {prev} -> {curr}")
+    if sc_changes:
+        lines.append("\nSupply Center Transfers:")
+        lines.extend(sc_changes)
+
+    return "\n".join(lines)
 
 def screenshot_map():
     socketio.emit("refresh_map", {"new": game.render()})
@@ -789,18 +849,22 @@ def end_season(all_orders):
     for country, orders in all_orders.items():
         game.set_orders(country, list(vars(orders).values()))
     screenshot_map()
-    sleep(10)
+    input("Press enter to continue")
 
-    phase = game.process()
+    game.process()
     screenshot_map()
-    print(phase.results)
-    results = {}
-    for u,r in phase.results.items():
-        if r != []:
-            results[u] = r
-
+    results = format_turn_outcome(game)
     for player in game.players.values():
-        player.system_message("Results for this phase are: "+str(results))
+        player.system_message(results)
+
+    if game.get_current_phase()[0] == "W":
+        breakpoint()
+        o = {}
+        p: OpenAIPlayer
+        for p in game.players.values():
+            o[p.country] = p.gen_orders()
+        end_season(o)
+
 
 
 def main():
